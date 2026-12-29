@@ -12,6 +12,7 @@ import {
   parseQuotedValue,
   readDirectiveBlock,
   splitLines,
+  stripInlineComment,
 } from "./parser-utils.js";
 
 const CONNECTION_DIRECTIVES = new Set([
@@ -37,11 +38,8 @@ const CONNECTION_DIRECTIVES = new Set([
 ]);
 
 function isConnectionDirectiveLine(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) return false;
-  const firstSpace = trimmed.indexOf(" ");
-  const word = firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace);
-  return CONNECTION_DIRECTIVES.has(word);
+  const { key } = parseDirectiveLine(line);
+  return CONNECTION_DIRECTIVES.has(key);
 }
 
 export function parseConnectionFile(
@@ -83,8 +81,8 @@ export function parseConnectionFile(
   let i = 0;
   while (i < lines.length) {
     const rawLine = lines[i] ?? "";
-    const line = rawLine.trim();
-    if (isBlank(line) || line.startsWith("#")) {
+    const line = stripInlineComment(rawLine).trim();
+    if (isBlank(line)) {
       i += 1;
       continue;
     }

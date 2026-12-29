@@ -132,14 +132,59 @@ export function toTsLiteral(
   return JSON.stringify(value);
 }
 
+export function stripInlineComment(line: string): string {
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let inBacktick = false;
+  let escaped = false;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i] ?? "";
+
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+
+    if (char === "\\" && (inSingleQuote || inDoubleQuote)) {
+      escaped = true;
+      continue;
+    }
+
+    if (char === "'" && !inDoubleQuote && !inBacktick) {
+      inSingleQuote = !inSingleQuote;
+      continue;
+    }
+
+    if (char === '"' && !inSingleQuote && !inBacktick) {
+      inDoubleQuote = !inDoubleQuote;
+      continue;
+    }
+
+    if (char === "`" && !inSingleQuote && !inDoubleQuote) {
+      inBacktick = !inBacktick;
+      continue;
+    }
+
+    if (!inSingleQuote && !inDoubleQuote && !inBacktick && char === "#") {
+      if (i === 0 || /\s/.test(line[i - 1] ?? "")) {
+        return line.slice(0, i).trimEnd();
+      }
+    }
+  }
+
+  return line;
+}
+
 export function parseDirectiveLine(line: string): { key: string; value: string } {
-  const firstSpace = line.indexOf(" ");
-  if (firstSpace === -1) {
-    return { key: line.trim(), value: "" };
+  const cleaned = stripInlineComment(line).trim();
+  const firstWhitespace = cleaned.search(/\s/);
+  if (firstWhitespace === -1) {
+    return { key: cleaned, value: "" };
   }
   return {
-    key: line.slice(0, firstSpace).trim(),
-    value: line.slice(firstSpace + 1).trim(),
+    key: cleaned.slice(0, firstWhitespace).trim(),
+    value: cleaned.slice(firstWhitespace + 1).trim(),
   };
 }
 

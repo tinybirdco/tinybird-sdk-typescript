@@ -6,13 +6,13 @@ import type {
 } from "./types.js";
 import {
   MigrationParseError,
-  isBlank,
   parseDirectiveLine,
   parseQuotedValue,
   readDirectiveBlock,
   splitCommaSeparated,
   splitLines,
   splitTopLevelComma,
+  stripInlineComment,
 } from "./parser-utils.js";
 
 const DATASOURCE_DIRECTIVES = new Set([
@@ -329,8 +329,8 @@ export function parseDatasourceFile(resource: ResourceFile): DatasourceModel {
   let i = 0;
   while (i < lines.length) {
     const rawLine = lines[i] ?? "";
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) {
+    const line = stripInlineComment(rawLine).trim();
+    if (!line) {
       i += 1;
       continue;
     }
@@ -353,10 +353,11 @@ export function parseDatasourceFile(resource: ResourceFile): DatasourceModel {
         );
       }
       for (const schemaLine of block.lines) {
-        if (isBlank(schemaLine) || schemaLine.trim().startsWith("#")) {
+        const cleanedSchemaLine = stripInlineComment(schemaLine).trim();
+        if (!cleanedSchemaLine) {
           continue;
         }
-        columns.push(parseColumnLine(resource.filePath, resource.name, schemaLine));
+        columns.push(parseColumnLine(resource.filePath, resource.name, cleanedSchemaLine));
       }
       i = block.nextIndex;
       continue;
@@ -388,10 +389,11 @@ export function parseDatasourceFile(resource: ResourceFile): DatasourceModel {
         );
       }
       for (const indexLine of block.lines) {
-        if (isBlank(indexLine) || indexLine.trim().startsWith("#")) {
+        const cleanedIndexLine = stripInlineComment(indexLine).trim();
+        if (!cleanedIndexLine) {
           continue;
         }
-        indexes.push(parseIndexLine(resource.filePath, resource.name, indexLine));
+        indexes.push(parseIndexLine(resource.filePath, resource.name, cleanedIndexLine));
       }
       i = block.nextIndex;
       continue;
@@ -400,7 +402,7 @@ export function parseDatasourceFile(resource: ResourceFile): DatasourceModel {
     if (line === "SHARED_WITH >") {
       const block = readDirectiveBlock(lines, i + 1, isDatasourceDirectiveLine);
       for (const sharedLine of block.lines) {
-        const normalized = sharedLine.trim().replace(/,$/, "");
+        const normalized = stripInlineComment(sharedLine).trim().replace(/,$/, "").trim();
         if (normalized) {
           sharedWith.push(normalized);
         }
