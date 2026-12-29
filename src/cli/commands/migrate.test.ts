@@ -2123,4 +2123,96 @@ ENGINE_SORTING_KEY "id"
     expect(output).toContain('id: t.uuid().defaultExpr("generateUUIDv4()"),');
     expect(output).toContain('payload: t.string().default("{}"),');
   });
+
+  it("strips inline comments across connection, datasource, and pipe datafiles", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tinybird-migrate-"));
+    tempDirs.push(tempDir);
+
+    writeFile(
+      tempDir,
+      "kafka.connection",
+      `TYPE kafka # connection type
+KAFKA_BOOTSTRAP_SERVERS localhost:9092 # local broker
+KAFKA_SECURITY_PROTOCOL SASL_SSL # tls enabled
+KAFKA_KEY {{ tb_secret('KAFKA_KEY') }} # workspace secret
+`
+    );
+
+    writeFile(
+      tempDir,
+      "events.datasource",
+      `DESCRIPTION > # description header comment
+    Tracks # of user events
+
+SCHEMA > # schema header comment
+    event_id String \`json:$.event_id\` # primary id
+    tag String \`json:$.meta#tag\` DEFAULT 'a # b', # preserve hash inside quotes & backticks
+    user_id UInt64 \`json:$.user_id\`, # user identifier
+
+INDEXES > # indexes header comment
+    idx_user user_id TYPE set(100) GRANULARITY 4, # fast lookup
+
+SHARED_WITH > # shared header comment
+    # shared workspaces
+    workspace_a, # analytics team
+    workspace_b # data science
+
+ENGINE "MergeTree" # storage engine
+ENGINE_SORTING_KEY "event_id, user_id" # sort order
+ENGINE_SETTINGS "index_granularity=8192" # granularity
+KAFKA_CONNECTION_NAME kafka # The name of the .connection file
+KAFKA_TOPIC events_topic # source topic
+KAFKA_GROUP_ID events_group # consumer group
+KAFKA_AUTO_OFFSET_RESET earliest # start from beginning
+KAFKA_STORE_RAW_VALUE true # keep raw payload
+TOKEN "events # read" READ # token name with hash inside quotes
+`
+    );
+
+    writeFile(
+      tempDir,
+      "events_endpoint.pipe",
+      `DESCRIPTION > # pipe description comment
+    Endpoint for # tagged events
+
+NODE filter_events # first node comment
+DESCRIPTION > # node description comment
+    Filters # events
+SQL > # sql header comment
+    SELECT concat('#', event_id) AS event_id, user_id
+    FROM events
+    WHERE user_id = {{ UInt64(user_id) }}
+
+TYPE endpoint # expose as API
+CACHE 60 # cache for 1 minute
+TOKEN endpoint_read READ # read access
+`
+    );
+
+    const result = await runMigrate({
+      cwd: tempDir,
+      patterns: ["."],
+      strict: true,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.success).toBe(true);
+
+    const output = fs.readFileSync(result.outputPath, "utf-8");
+    expect(output).toContain('description: "Tracks # of user events"');
+    expect(output).toContain('event_id: t.string().jsonPath("$.event_id")');
+    expect(output).toContain('tag: t.string().default("a # b").jsonPath("$.meta#tag")');
+    expect(output).toContain('user_id: t.uint64().jsonPath("$.user_id")');
+    expect(output).toContain("connection: kafka,");
+    expect(output).toContain('topic: "events_topic",');
+    expect(output).toContain('groupId: "events_group",');
+    expect(output).toContain('autoOffsetReset: "earliest",');
+    expect(output).toContain("storeRawValue: true,");
+    expect(output).toContain('sharedWith: ["workspace_a", "workspace_b"]');
+    expect(output).toContain('{ name: "events # read", permissions: ["READ"] }');
+    expect(output).toContain('name: "filter_events"');
+    expect(output).toContain("SELECT concat('#', event_id) AS event_id, user_id");
+    expect(output).toContain("endpoint: { enabled: true, cache: { enabled: true, ttl: 60 } }");
+    expect(output).toContain('{ name: "endpoint_read" }');
+  });
 });

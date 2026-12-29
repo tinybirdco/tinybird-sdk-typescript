@@ -7,6 +7,7 @@ import {
   readDirectiveBlock,
   splitLines,
   splitTopLevelComma,
+  stripInlineComment,
 } from "./parser-utils.js";
 
 const PIPE_DIRECTIVES = new Set([
@@ -504,8 +505,8 @@ export function parsePipeFile(resource: ResourceFile): PipeModel {
 
   let i = 0;
   while (i < lines.length) {
-    const line = (lines[i] ?? "").trim();
-    if (!line || line.startsWith("#")) {
+    const line = stripInlineComment(lines[i] ?? "").trim();
+    if (!line) {
       i += 1;
       continue;
     }
@@ -546,14 +547,14 @@ export function parsePipeFile(resource: ResourceFile): PipeModel {
       i = nextNonBlank(lines, i);
 
       let nodeDescription: string | undefined;
-      if ((lines[i] ?? "").trim() === "DESCRIPTION >") {
+      if (stripInlineComment(lines[i] ?? "").trim() === "DESCRIPTION >") {
         const descriptionBlock = readDirectiveBlock(lines, i + 1, isPipeDirectiveLine);
         nodeDescription = descriptionBlock.lines.join("\n");
         i = descriptionBlock.nextIndex;
         i = nextNonBlank(lines, i);
       }
 
-      if ((lines[i] ?? "").trim() !== "SQL >") {
+      if (stripInlineComment(lines[i] ?? "").trim() !== "SQL >") {
         throw new MigrationParseError(
           resource.filePath,
           "pipe",

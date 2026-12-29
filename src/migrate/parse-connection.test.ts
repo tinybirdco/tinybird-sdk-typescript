@@ -163,4 +163,35 @@ S3_ARN arn:aws:iam::1:role/x`
       )
     ).toThrow("Kafka/S3/GCS directives are not valid for dynamodb connections.");
   });
+
+  it("strips inline comments from connection directives while preserving # in values", () => {
+    const result = parseConnectionFile(
+      resource(
+        "my_kafka",
+        `TYPE kafka # connection type
+KAFKA_BOOTSTRAP_SERVERS localhost:9092 # primary broker
+KAFKA_SECURITY_PROTOCOL SASL_SSL # encrypted transport
+KAFKA_SASL_MECHANISM PLAIN # auth mechanism
+KAFKA_KEY my_key # api key
+KAFKA_SECRET my#secret#value # unquoted hash without leading whitespace
+KAFKA_SCHEMA_REGISTRY_URL https://registry.example.com/v1#frag # registry endpoint
+KAFKA_SSL_CA_PEM > # pem block header comment
+    -----BEGIN CERTIFICATE-----
+    # keep hash inside multiline block
+    -----END CERTIFICATE-----`
+      )
+    );
+
+    expect(result.connectionType).toBe("kafka");
+    expect(result).toHaveProperty("bootstrapServers", "localhost:9092");
+    expect(result).toHaveProperty("securityProtocol", "SASL_SSL");
+    expect(result).toHaveProperty("saslMechanism", "PLAIN");
+    expect(result).toHaveProperty("key", "my_key");
+    expect(result).toHaveProperty("secret", "my#secret#value");
+    expect(result).toHaveProperty("schemaRegistryUrl", "https://registry.example.com/v1#frag");
+    expect(result).toHaveProperty(
+      "sslCaPem",
+      "-----BEGIN CERTIFICATE-----\n# keep hash inside multiline block\n-----END CERTIFICATE-----"
+    );
+  });
 });
